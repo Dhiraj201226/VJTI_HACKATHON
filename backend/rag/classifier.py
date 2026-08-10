@@ -8,7 +8,7 @@ from remap_departments import ALLOWED_DEPTS
 logger = logging.getLogger(__name__)
 
 # Change this to "ollama" if you want to use the local model
-PROVIDER = "ollama"
+PROVIDER = "groq"
 groq_client = Groq(api_key=settings.GROQ_API_KEY)
 
 def classify_department_with_llm(gr_text: str, max_retries=3) -> str:
@@ -40,7 +40,7 @@ def classify_department_with_llm(gr_text: str, max_retries=3) -> str:
         try:
             if PROVIDER == "ollama":
                 res = requests.post("http://localhost:11434/api/chat", json={
-                    "model": "gemma4:31b-cloud",
+                    "model": settings.LLM_MODEL or "gemma4:31b",
                     "messages": messages,
                     "stream": False,
                     "options": {"temperature": 0.0, "num_predict": 50}

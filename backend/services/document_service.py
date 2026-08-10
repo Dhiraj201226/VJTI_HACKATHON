@@ -28,7 +28,7 @@ def generate_documents(json_data: LLMDraftResponse):
     
     copy_to_list = fields.copy_to if hasattr(fields, 'copy_to') and fields.copy_to else []
     first_copy = copy_to_list[0] if len(copy_to_list) > 0 else ""
-    rest_copy = "\\n".join([f"  {i+2}) {c}" for i, c in enumerate(copy_to_list[1:])]) if len(copy_to_list) > 1 else ""
+    rest_copy = "\n\n".join([f"  {i+2}) {c}" for i, c in enumerate(copy_to_list[1:])]) if len(copy_to_list) > 1 else ""
 
     # Python 3.10 compatibility: Do not use backslashes in f-string expression blocks.
     def ensure_list(val):
@@ -36,9 +36,9 @@ def generate_documents(json_data: LLMDraftResponse):
         if val is None: return []
         return [str(val)]
         
-    ref_str = "\\n".join(ensure_list(fields.references))
-    body_str = "\\n".join(ensure_list(fields.body))
-    clauses_str = "\\n".join(ensure_list(fields.clauses))
+    ref_str = "\n\n".join(ensure_list(fields.references))
+    body_str = "\n\n".join(ensure_list(fields.body))
+    clauses_str = "\n\n".join(ensure_list(fields.clauses))
 
     # Escape typst special characters roughly
     def escape_typst(text):
@@ -241,8 +241,21 @@ def generate_documents(json_data: LLMDraftResponse):
 import qrcode
 import hashlib
 
+import socket
+
+def get_local_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "localhost"
+
 def stamp_qr_and_hash(pdf_path: str, gr_id: int) -> str:
-    verification_url = f"http://localhost:5173/verify?id={gr_id}"
+    local_ip = get_local_ip()
+    verification_url = f"http://{local_ip}:5173/verify?id={gr_id}"
     
     qr = qrcode.QRCode(version=1, box_size=5, border=2)
     qr.add_data(verification_url)

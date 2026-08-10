@@ -31,6 +31,7 @@ DRAFTING RULES:
    CRITICAL: DO NOT copy the placeholder descriptions. You MUST REPLACE all placeholder text with the ACTUAL generated content based on the user's objective!
 6. AUTO-GENERATED REFERENCES: You MUST automatically extract the GR Numbers, Departments, and Dates from the RETRIEVED CONTEXT and construct the 'references' array in `template_fields` formatting them as standard official references. If no references can be extracted from the RETRIEVED CONTEXT because the data is not found, you MUST explicitly output ["No references found in context"] for the references array. Do NOT hallucinate or hardcode fake references.
 7. TRANSLATE everything to {language.upper()} before outputting the JSON.
+8. STRICT ENTITY INJECTION (CRITICAL): You MUST extract the exact main target entity (e.g. SPIT, VJTI, a specific College name, a specific University, a specific person) from the OBJECTIVE. Every single time you write a name of an institution, location, or subject in the generated draft, it MUST BE EXACTLY the entity requested in the OBJECTIVE. The RETRIEVED CONTEXT is from completely different past events. Any entity from the RETRIEVED CONTEXT (like 'VIT' or 'Pune University') is WRONG and MUST NOT be used. Do NOT hallucinate names.
 
 EXAMPLE OF CORRECT OUTPUT (Content must be your actual generated text, this is just an example of the structure filled with real data):
 {{
@@ -116,15 +117,24 @@ def generate_gr_json(objective: str, retrieved_chunks: dict, officer_decisions: 
     if provider == "ollama":
         import requests
         try:
-            target_model = model if model else "qwen2:1.5b"
+            target_model = model if model else "gemma4:31b"
             res = requests.post("http://localhost:11434/api/chat", json={
                 "model": target_model,
                 "messages": messages,
                 "stream": False,
+                "format": "json",
                 "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 2000}
             }, timeout=3000)
             res.raise_for_status()
             content = res.json()["message"]["content"]
+        except requests.exceptions.HTTPError as e:
+            error_msg = str(e)
+            try:
+                error_msg = res.json().get("error", str(e))
+            except:
+                pass
+            print(f"Ollama HTTP error: {error_msg}")
+            raise RuntimeError(f"Ollama error: {error_msg}. (Make sure the model '{target_model}' is downloaded via 'ollama run {target_model}')")
         except Exception as e:
             print(f"Ollama error: {e}")
             raise RuntimeError(f"Failed to connect to local Ollama instance or request timed out: {e}")
@@ -192,7 +202,7 @@ def answer_faq(question: str, provider: str = "groq", model: str = None) -> str:
     
     if provider == "ollama":
         import requests
-        target_model = model if model else "qwen2:1.5b"
+        target_model = model if model else "gemma4:31b"
         res = requests.post("http://localhost:11434/api/chat", json={
             "model": target_model,
             "messages": messages,
@@ -216,7 +226,7 @@ def generate_summary(text: str, provider: str = "groq", model: str = None) -> st
     ]
     if provider == "ollama":
         import requests
-        target_model = model if model else "qwen2:1.5b"
+        target_model = model if model else "gemma4:31b"
         res = requests.post("http://localhost:11434/api/chat", json={
             "model": target_model,
             "messages": messages,
@@ -235,7 +245,7 @@ def translate_text(text: str, target_language: str, provider: str = "groq", mode
     ]
     if provider == "ollama":
         import requests
-        target_model = model if model else "qwen2:1.5b"
+        target_model = model if model else "gemma4:31b"
         res = requests.post("http://localhost:11434/api/chat", json={
             "model": target_model,
             "messages": messages,
@@ -245,4 +255,239 @@ def translate_text(text: str, target_language: str, provider: str = "groq", mode
     else:
         target_model = model if model else settings.LLM_MODEL
         response = client.chat.completions.create(messages=messages, model=target_model, temperature=0.3)
+        return response.choices[0].message.content
+
+def jarvis_detect_intent(prompt: str, provider: str = "groq", model: str = None, conversation_history: list = None, uploaded_document_text: str = None) -> dict:
+    history_str = ""
+    if conversation_history:
+        history_str = "Recent Conversation History:\n" + "\n".join([f"{msg['role']}: {msg['text']}" for msg in conversation_history[-3:]]) + "\n\n"
+        
+    system_prompt = f"""You are J.A.R.V.I.S., an intelligent government router. 
+Analyze the user's prompt (and context if any) and determine their intent.
+The possible intents are:
+- "DRAFT": Generate, draft, create, or write a new GR/resolution.
+- "SEARCH_SUMMARIZE": Ask for a summary, search, info, or question about existing GRs.
+- "AMEND": User wants to modify or change a previously generated draft (e.g. "change the amount", "translate to Marathi").
+- "VALIDATE_CONSTITUTION": User wants to check constitutional validity of the draft.
+- "FORWARD_TO_DEPUTY": User wants to forward the draft to the deputy secretary or next level.
+- "SUBMIT": User wants to submit the current draft for final Secretary Seal.
+- "ANALYTICS": Ask about stats, how many GRs were generated, total budget, etc.
+- "CHAT": General greetings, small talk, or thanking you.
+
+The user may speak randomly in a mix of Marathi and English (code-switching). Understand both seamlessly.
+{history_str}Also extract the core query/objective. If DRAFT or AMEND, infer 'department', 'priority', 'language' (Marathi/English), and 'policy_type' (e.g. Subsidy, Administrative, Financial).
+
+Crucially, if the intent is DRAFT, evaluate if the user provided enough context. A proper GR requires a clear 'department', a 'policy_type', and some basis/references.
+If the 'department' is ambiguous or the user's phrasing is vague (e.g. "women and child" but could mean urban development), DO NOT guess. Leave 'department' empty and add it to `missing_fields`.
+List any fundamentally missing or ambiguous fields in the `missing_fields` array. If sufficient context is present and unambiguous, leave it empty.
+
+Return ONLY valid JSON matching this structure:
+{{
+  "intent": "DRAFT" | "SEARCH_SUMMARIZE" | "AMEND" | "VALIDATE_CONSTITUTION" | "FORWARD_TO_DEPUTY" | "SUBMIT" | "ANALYTICS" | "CHAT",
+  "extracted_query": "core topic or objective",
+  "department": "...",
+  "priority": "...",
+  "language": "...",
+  "policy_type": "...",
+  "missing_fields": [] 
+}}"""
+    
+    full_prompt = prompt
+    if uploaded_document_text:
+        full_prompt = f"User Request: {prompt}\n\nAttached Document Text for Context:\n\"\"\"{uploaded_document_text[:4000]}\"\"\"\n\nPlease analyze the user request considering this attached document."
+        
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": full_prompt}
+    ]
+    
+    content = ""
+    if provider == "ollama":
+        import requests
+        target_model = model if model else "gemma4:31b"
+        res = requests.post("http://localhost:11434/api/chat", json={
+            "model": target_model,
+            "messages": messages,
+            "stream": False,
+            "format": "json"
+        }, timeout=3000)
+        res.raise_for_status()
+        res_json = res.json()
+        if "message" not in res_json:
+            raise RuntimeError(f"Ollama returned unexpected response: {res_json}")
+        content = res_json["message"]["content"]
+    else:
+        target_model = model if model else settings.LLM_MODEL
+        try:
+            response = client.chat.completions.create(
+                messages=messages, 
+                model=target_model, 
+                temperature=0.1,
+                response_format={"type": "json_object"}
+            )
+        except Exception as e:
+            if "model_not_found" in str(e) or "404" in str(e):
+                print(f"Model {target_model} not found, falling back to {settings.LLM_MODEL}")
+                response = client.chat.completions.create(
+                    messages=messages, 
+                    model=settings.LLM_MODEL, 
+                    temperature=0.1,
+                    response_format={"type": "json_object"}
+                )
+            else:
+                raise e
+        content = response.choices[0].message.content
+        
+    import re, json
+    match = re.search(r'```(?:json)?(.*?)```', content, re.DOTALL)
+    if match: content = match.group(1).strip()
+    
+    try:
+        return json.loads(content)
+    except Exception:
+        return {"intent": "SEARCH_SUMMARIZE", "extracted_query": prompt, "department": "General Administration Department", "priority": "Standard", "language": "Marathi"}
+
+def jarvis_auto_resolve_conflicts(conflicts: list, objective: str, provider: str = "groq", model: str = None) -> list:
+    system_prompt = f"""You are J.A.R.V.I.S. You must automatically resolve these legal conflicts for the objective: "{objective}".
+For each conflict, pick a selected_policy and provide a justification. Usually prioritize the newer policy or override for urgent matters.
+Return ONLY valid JSON:
+[
+  {{
+    "conflict_id": "...",
+    "selected_policy": "...",
+    "justification": "..."
+  }}
+]"""
+    messages = [{"role": "system", "content": system_prompt}]
+    for c in conflicts:
+        messages.append({"role": "user", "content": f"ID: {c.conflict_id}\nOld: {c.old_policy}\nNew: {c.latest_policy}\nReason: {c.reason}"})
+        
+    content = ""
+    if provider == "ollama":
+        import requests
+        target_model = model if model else "gemma4:31b"
+        res = requests.post("http://localhost:11434/api/chat", json={
+            "model": target_model,
+            "messages": messages,
+            "stream": False
+        })
+        content = res.json()["message"]["content"]
+    else:
+        target_model = model if model else settings.LLM_MODEL
+        response = client.chat.completions.create(
+            messages=messages, 
+            model=target_model, 
+            temperature=0.1,
+            response_format={"type": "json_object"}
+        )
+        content = response.choices[0].message.content
+        
+    import re, json
+    match = re.search(r'```(?:json)?(.*?)```', content, re.DOTALL)
+    if match: content = match.group(1).strip()
+    try:
+        return json.loads(content)
+    except:
+        return []
+
+def jarvis_explain_conflicts(conflicts: list, objective: str, provider: str = "groq", model: str = None) -> str:
+    system_prompt = f"""You are J.A.R.V.I.S., Tony Stark's AI assistant.
+You are drafting a Government Resolution for: "{objective}".
+However, you found legal conflicts in the policy database. 
+Explain the conflicts to the user conversationally, clearly, and concisely. Mention the Semantic Similarity Match scores so the user knows how closely the objective overlaps with existing laws.
+Ask the user how they would like to proceed (e.g., override the conflicts, modify the amount, etc.).
+Keep it professional but slightly conversational (like JARVIS). Do not use markdown, just plain text."""
+    
+    conflict_text = "\n".join([f"- Conflict: {c.old_policy} vs {c.latest_policy}. Reason: {c.reason}. (Similarity Match: {getattr(c, 'similarity_score', 0)}%)" for c in conflicts])
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"Here are the conflicts found:\n{conflict_text}\nExplain them to the user."}
+    ]
+    
+    target_model = model if model else settings.LLM_MODEL
+    
+    if provider == "ollama":
+        return _call_ollama(messages, target_model)
+    else:
+        try:
+            response = client.chat.completions.create(messages=messages, model=target_model, temperature=0.4)
+        except Exception as e:
+            if "model_not_found" in str(e) or "404" in str(e):
+                response = client.chat.completions.create(messages=messages, model=settings.LLM_MODEL, temperature=0.4)
+            else:
+                raise e
+        return response.choices[0].message.content
+
+def jarvis_amend_draft(original_draft: dict, user_request: str, provider: str = "groq", model: str = None) -> dict:
+    system_prompt = """You are J.A.R.V.I.S. You are modifying an existing Government Resolution draft based on a user's verbal/text request.
+Apply the user's requested changes to the provided JSON draft.
+Return ONLY the updated valid JSON matching the exact original structure."""
+    
+    import json
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"Original Draft JSON:\n{json.dumps(original_draft)}\n\nUser Request: {user_request}"}
+    ]
+    
+    target_model = model if model else settings.LLM_MODEL
+    
+    content = ""
+    if provider == "ollama":
+        content = _call_ollama(messages, target_model)
+    else:
+        try:
+            response = client.chat.completions.create(
+                messages=messages, 
+                model=target_model, 
+                temperature=0.2,
+                response_format={"type": "json_object"}
+            )
+        except Exception as e:
+            if "model_not_found" in str(e) or "404" in str(e):
+                response = client.chat.completions.create(
+                    messages=messages, 
+                    model=settings.LLM_MODEL, 
+                    temperature=0.2,
+                    response_format={"type": "json_object"}
+                )
+            else:
+                raise e
+        content = response.choices[0].message.content
+        
+    import re, json
+    match = re.search(r'```(?:json)?(.*?)```', content, re.DOTALL)
+    if match: content = match.group(1).strip()
+    try:
+        return json.loads(content)
+    except:
+        return original_draft
+
+def jarvis_general_chat(prompt: str, context_text: str = None, history: list = None, provider: str = "groq", model: str = None) -> str:
+    system_prompt = "You are J.A.R.V.I.S., a highly advanced AI assistant for the Government of Maharashtra Desk Officers. You can summarize documents, explain policies, and answer questions. Be concise and professional. The user may speak randomly in a mix of Marathi and English (code-switching). Understand both seamlessly and respond naturally in the same language or mix of languages the user prefers."
+    
+    messages = [{"role": "system", "content": system_prompt}]
+    
+    if history:
+        for m in history:
+            role = "assistant" if m.get("role") == "jarvis" or m.get("role") == "assistant" else "user"
+            messages.append({"role": role, "content": m.get("text", "")})
+            
+    final_prompt = prompt
+    if context_text:
+        final_prompt += f"\n\n[ATTACHED DOCUMENT CONTEXT]:\n{context_text[:5000]}"
+        
+    messages.append({"role": "user", "content": final_prompt})
+    
+    target_model = model if model else settings.LLM_MODEL
+    
+    if provider == "ollama":
+        return _call_ollama(messages, target_model)
+    else:
+        try:
+            response = client.chat.completions.create(messages=messages, model=target_model, temperature=0.7)
+        except Exception as e:
+            if "model_not_found" in str(e) or "404" in str(e):
+                response = client.chat.completions.create(messages=messages, model=settings.LLM_MODEL, temperature=0.7)
+            else:
+                raise e
         return response.choices[0].message.content

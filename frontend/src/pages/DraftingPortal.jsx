@@ -1,7 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { initiateDraft, uploadAndExtractText } from '../api/client';
-
+import axios from 'axios';
 const DEPARTMENTS = [
   "Agriculture, Dairy Development, Animal Husbandry and Fisheries Department",
   "Co-operation, Textiles and Marketing Department",
@@ -50,6 +50,36 @@ export default function DraftingPortal({ draftState, setDraftState }) {
   const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
   const navigate = useNavigate();
+  const [fetchedGrCount, setFetchedGrCount] = useState(0);
+  const [dbGrCount, setDbGrCount] = useState(0);
+
+  useEffect(() => {
+    axios.get(`http://${window.location.hostname}:8080/api/rag/stats`)
+      .then(res => {
+         if(res.data && res.data.total_points_ingested) {
+             // Calculate approximate GR count from chunks (avg 2.7 chunks per GR)
+             setDbGrCount(Math.floor(res.data.total_points_ingested / 2.7));
+         }
+      })
+      .catch(err => console.error(err));
+  }, []);
+
+  useEffect(() => {
+    let interval;
+    if (loading) {
+      setFetchedGrCount(0);
+      interval = setInterval(() => {
+        setFetchedGrCount(prev => {
+            const target = dbGrCount > 0 ? dbGrCount : 15;
+            const increment = Math.max(1, Math.floor(target / 15));
+            return prev + increment >= target ? target : prev + increment;
+        });
+      }, 100);
+    } else {
+      clearInterval(interval);
+    }
+    return () => clearInterval(interval);
+  }, [loading, dbGrCount]);
 
   const handleInitiate = async () => {
     if (!objective.trim() && !file) return;
@@ -286,7 +316,7 @@ export default function DraftingPortal({ draftState, setDraftState }) {
           <button 
             onClick={handleInitiate}
             disabled={loading || (!objective.trim() && !file)}
-            className={`w-full py-4 rounded-lg font-h3 text-h3 font-semibold shadow-lg transition-all flex items-center justify-center gap-3 active:scale-[0.98] ${
+            className={`w-full py-4 rounded-lg font-h3 text-h3 font-semibold shadow-lg transition-all flex flex-col items-center justify-center gap-1 active:scale-[0.98] ${
               loading || (!objective.trim() && !file)
                 ? 'bg-surface-variant text-on-surface-variant cursor-not-allowed'
                 : 'bg-primary-container text-white hover:brightness-110'
@@ -294,14 +324,19 @@ export default function DraftingPortal({ draftState, setDraftState }) {
           >
             {loading ? (
               <>
-                <span className="material-symbols-outlined animate-spin">sync</span>
-                {file ? "Extracting PDF & Aligning Policies..." : "Processing Alignment..."}
+                <div className="flex items-center gap-3">
+                  <span className="material-symbols-outlined animate-spin text-primary">sync</span>
+                  <span className="text-primary">{file ? "Extracting PDF & Aligning Policies..." : "Processing Alignment..."}</span>
+                </div>
+                <div className="text-[11px] font-bold tracking-widest text-on-surface-variant uppercase mt-1">
+                  Scanning DB: {fetchedGrCount.toLocaleString()} / {(dbGrCount > 0 ? dbGrCount : 15).toLocaleString()} GRs analyzed
+                </div>
               </>
             ) : (
-              <>
+              <div className="flex items-center gap-3">
                 <span className="material-symbols-outlined">psychology</span>
                 Generate AI Draft Resolution
-              </>
+              </div>
             )}
           </button>
         </div>

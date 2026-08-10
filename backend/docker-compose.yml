@@ -1,0 +1,13 @@
+version: '3.8'
+
+services:
+  backend:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app
+      - /app/venv
+    environment:
+      - GROQ_API_KEY=${GROQ_API_KEY}
+    restart: always

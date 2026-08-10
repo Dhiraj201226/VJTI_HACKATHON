@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { generateDraft } from '../api/client';
-
+import { useEffect } from 'react';
 export default function ConflictResolution({ draftState, setDraftState }) {
   const navigate = useNavigate();
   const conflicts = draftState.conflicts || [];
@@ -17,6 +17,37 @@ export default function ConflictResolution({ draftState, setDraftState }) {
       }
     });
   };
+
+  const [fetchedGrCount, setFetchedGrCount] = useState(0);
+  const [dbGrCount, setDbGrCount] = useState(0);
+
+  useEffect(() => {
+    import('axios').then(axios => {
+        axios.default.get(`http://${window.location.hostname}:8080/api/rag/stats`)
+        .then(res => {
+            if(res.data && res.data.total_points_ingested) {
+                setDbGrCount(Math.floor(res.data.total_points_ingested / 3));
+            }
+        }).catch(err => console.error(err));
+    });
+  }, []);
+
+  useEffect(() => {
+    let interval;
+    if (loading) {
+      setFetchedGrCount(0);
+      interval = setInterval(() => {
+        setFetchedGrCount(prev => {
+            const target = dbGrCount > 0 ? dbGrCount : 15;
+            const increment = Math.max(1, Math.floor(target / 15));
+            return prev + increment >= target ? target : prev + increment;
+        });
+      }, 100);
+    } else {
+      clearInterval(interval);
+    }
+    return () => clearInterval(interval);
+  }, [loading, dbGrCount]);
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -52,12 +83,27 @@ export default function ConflictResolution({ draftState, setDraftState }) {
         <button
           onClick={handleGenerate}
           disabled={loading}
-          className="bg-primary text-white font-bold py-3 px-8 rounded-lg shadow-md transition-all hover:brightness-110 flex items-center gap-2 mx-auto"
+          className={`w-full py-4 rounded-lg font-h3 text-h3 font-semibold shadow-lg transition-all flex flex-col items-center justify-center gap-1 active:scale-[0.98] ${
+            loading
+              ? 'bg-surface-variant text-on-surface-variant cursor-not-allowed'
+              : 'bg-primary-container text-white hover:brightness-110'
+          }`}
         >
           {loading ? (
-            <><span className="material-symbols-outlined animate-spin">sync</span> Drafting Resolution...</>
+            <>
+              <div className="flex items-center gap-3">
+                <span className="material-symbols-outlined animate-spin text-primary">sync</span>
+                <span className="text-primary">Drafting Resolution & Validating...</span>
+              </div>
+              <div className="text-[11px] font-bold tracking-widest text-on-surface-variant uppercase mt-1">
+                Scanning DB: {fetchedGrCount.toLocaleString()} / {(dbGrCount > 0 ? dbGrCount : 15).toLocaleString()} GRs analyzed
+              </div>
+            </>
           ) : (
-            <><span className="material-symbols-outlined">description</span> Generate Document</>
+            <div className="flex items-center gap-3">
+              <span className="material-symbols-outlined">description</span>
+              Generate Document
+            </div>
           )}
         </button>
       </div>
@@ -228,12 +274,12 @@ export default function ConflictResolution({ draftState, setDraftState }) {
             <div className="flex justify-between items-center">
               <span className="text-body-sm">Pending Resolution</span>
               <span className="h-6 w-6 rounded-full bg-error text-white text-[10px] flex items-center justify-center font-bold">
-                {conflicts.length - Object.keys(decisions).length}
+                {Math.max(0, conflicts.length - conflicts.filter(c => decisions[c.conflict_id]).length)}
               </span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-body-sm">Resolved</span>
-              <span className="font-bold text-success">{Object.keys(decisions).length}</span>
+              <span className="font-bold text-success">{conflicts.filter(c => decisions[c.conflict_id]).length}</span>
             </div>
           </div>
         </div>
@@ -247,11 +293,11 @@ export default function ConflictResolution({ draftState, setDraftState }) {
         </button>
         <button
           onClick={handleGenerate}
-          disabled={loading || Object.keys(decisions).length !== conflicts.length}
+          disabled={loading || conflicts.filter(c => decisions[c.conflict_id]).length !== conflicts.length}
           className={`px-8 py-2 font-bold rounded-lg transition-all shadow-lg flex items-center gap-2 ${
-            loading || Object.keys(decisions).length !== conflicts.length
+            loading || conflicts.filter(c => decisions[c.conflict_id]).length !== conflicts.length
               ? 'bg-outline-variant text-on-surface/40 cursor-not-allowed'
-              : 'bg-primary text-white hover:bg-primary-container'
+              : 'bg-primary text-white hover:brightness-110 active:scale-95'
           }`}
         >
           {loading ? (

@@ -12,6 +12,7 @@ import ApprovalQueue from './pages/ApprovalQueue';
 import VerifyGR from './pages/VerifyGR';
 import DocumentVerifier from './pages/DocumentVerifier';
 import VersionControl from './pages/VersionControl';
+import JarvisMode from './pages/JarvisMode';
 
 function App() {
   const [draftState, setDraftState] = useState(() => {
@@ -36,6 +37,10 @@ function App() {
     return localStorage.getItem('llmModel') || '';
   });
 
+  const [globalLanguage, setGlobalLanguage] = useState(() => {
+    return localStorage.getItem('globalLanguage') || 'English';
+  });
+
   useEffect(() => {
     localStorage.setItem('draftState', JSON.stringify(draftState));
   }, [draftState]);
@@ -56,20 +61,25 @@ function App() {
     localStorage.setItem('llmModel', llmModel);
   }, [llmModel]);
 
+  useEffect(() => {
+    localStorage.setItem('globalLanguage', globalLanguage);
+  }, [globalLanguage]);
+
   return (
     <BrowserRouter>
       {userRole ? (
-        <Layout userRole={userRole} setUserRole={setUserRole}>
+        <Layout userRole={userRole} setUserRole={setUserRole} globalLanguage={globalLanguage} setGlobalLanguage={setGlobalLanguage}>
           <Routes>
-            <Route path="/" element={<Dashboard userRole={userRole} llmProvider={llmProvider} setLlmProvider={setLlmProvider} llmModel={llmModel} setLlmModel={setLlmModel} />} />
+            <Route path="/" element={<Dashboard userRole={userRole} llmProvider={llmProvider} setLlmProvider={setLlmProvider} llmModel={llmModel} setLlmModel={setLlmModel} draftState={draftState} setDraftState={setDraftState} />} />
             <Route path="/create" element={<DraftingPortal draftState={draftState} setDraftState={setDraftState} />} />
             <Route path="/conflicts" element={<ConflictResolution draftState={draftState} setDraftState={setDraftState} />} />
-            <Route path="/result" element={<DocumentPreview draftState={draftState} />} />
-            <Route path="/chat" element={<Chat />} />
+            <Route path="/result" element={<DocumentPreview draftState={draftState} setDraftState={setDraftState} />} />
+            <Route path="/chat" element={<Chat globalLanguage={globalLanguage} />} />
             <Route path="/faq" element={<FAQ />} />
-            <Route path="/queue" element={<ApprovalQueue userRole={userRole} />} />
+            <Route path="/queue" element={<ApprovalQueue userRole={userRole} globalLanguage={globalLanguage} />} />
             <Route path="/verify" element={<DocumentVerifier />} />
             <Route path="/versions" element={<VersionControl />} />
+            <Route path="/jarvis" element={<JarvisMode draftState={draftState} setDraftState={setDraftState} globalLanguage={globalLanguage} />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </Layout>

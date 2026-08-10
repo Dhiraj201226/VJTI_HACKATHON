@@ -2,20 +2,27 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getRagStats, getDraftHistory, getAvailableModels } from '../api/client';
 
-export default function Dashboard({ userRole, llmProvider, setLlmProvider, llmModel, setLlmModel }) {
+export default function Dashboard({ userRole, llmProvider, setLlmProvider, llmModel, setLlmModel, draftState, setDraftState }) {
   const navigate = useNavigate();
   const [stats, setStats] = useState({ total_points_ingested: 0 });
   const [history, setHistory] = useState([]);
   const [availableModels, setAvailableModels] = useState([]);
+  const [apiStatus, setApiStatus] = useState('checking');
 
   useEffect(() => {
     getRagStats()
       .then(data => {
         if (data.status === 'success') {
           setStats(data);
+          setApiStatus('online');
+        } else {
+          setApiStatus('offline');
         }
       })
-      .catch(console.error);
+      .catch(err => {
+        console.error(err);
+        setApiStatus('offline');
+      });
 
     getDraftHistory()
       .then(data => {
@@ -59,8 +66,25 @@ export default function Dashboard({ userRole, llmProvider, setLlmProvider, llmMo
             )}
             <button onClick={() => navigate('/chat')} className="border border-white text-white px-6 py-2.5 rounded-lg font-bold hover:bg-white/10 transition-colors flex items-center gap-2">
               <span className="material-symbols-outlined">gavel</span>
-              Legal Chat
+              AI Chat
             </button>
+            <div className="bg-primary-fixed-dim/20 border border-primary-fixed/30 text-white px-4 py-2.5 rounded-lg flex items-center gap-2">
+              <span className="material-symbols-outlined text-primary-fixed">database</span>
+              <div>
+                <p className="text-[10px] text-white/70 uppercase font-bold tracking-wider leading-none">Database</p>
+                <p className="font-bold text-sm leading-none mt-1">{stats.total_points_ingested.toLocaleString()} GRs Ingested</p>
+              </div>
+            </div>
+            <div className="bg-primary-fixed-dim/20 border border-primary-fixed/30 text-white px-4 py-2.5 rounded-lg flex items-center gap-2">
+              <div className="relative flex h-3 w-3 mr-1">
+                {apiStatus === 'online' && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>}
+                <span className={`relative inline-flex rounded-full h-3 w-3 ${apiStatus === 'online' ? 'bg-green-500' : apiStatus === 'checking' ? 'bg-yellow-500' : 'bg-red-500'}`}></span>
+              </div>
+              <div>
+                <p className="text-[10px] text-white/70 uppercase font-bold tracking-wider leading-none">System Status</p>
+                <p className="font-bold text-sm leading-none mt-1 capitalize">{apiStatus}</p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -93,8 +117,30 @@ export default function Dashboard({ userRole, llmProvider, setLlmProvider, llmMo
                         <td className="px-6 py-3">{gr.department}</td>
                         <td className="px-6 py-3">{gr.subject}</td>
                         <td className="px-6 py-3 text-right">
-                          <a href={`http://localhost:8080${gr.pdf_url || gr.pdf_path?.replace('./data/output', '/api/download')}?t=${Date.now()}`} target="_blank" rel="noreferrer" className="text-secondary hover:text-primary transition-colors inline-block">
-                            <span className="material-symbols-outlined">picture_as_pdf</span>
+                          {gr.status !== 'APPROVED' && (
+                            <button 
+                              onClick={() => {
+                                const draft_json = gr.draft_json ? (typeof gr.draft_json === 'string' ? JSON.parse(gr.draft_json) : gr.draft_json) : {};
+                                setDraftState({
+                                  finalResult: {
+                                    gr_id: gr.id,
+                                    pdf_url: gr.pdf_url || gr.pdf_path?.replace('./data/output', '/api/download'),
+                                    docx_url: gr.docx_url,
+                                    json_data: draft_json,
+                                    conflict_score: gr.conflict_score,
+                                    current_hash: gr.current_hash
+                                  }
+                                });
+                                navigate('/result');
+                              }}
+                              className="text-amber-600 hover:text-amber-800 transition-colors inline-block mr-3"
+                              title="Open in Editor"
+                            >
+                              <span className="material-symbols-outlined text-xl align-middle">edit_document</span>
+                            </button>
+                          )}
+                          <a href={`http://${window.location.hostname}:8080${gr.pdf_url || gr.pdf_path?.replace('./data/output', '/api/download')}?t=${Date.now()}`} target="_blank" rel="noreferrer" className="text-secondary hover:text-primary transition-colors inline-block" title="Download PDF">
+                            <span className="material-symbols-outlined text-xl align-middle">picture_as_pdf</span>
                           </a>
                         </td>
                       </tr>
@@ -158,10 +204,12 @@ export default function Dashboard({ userRole, llmProvider, setLlmProvider, llmMo
                   <span className="text-[11px] font-bold">New GR</span>
                 </button>
               )}
-              <button onClick={() => navigate('/chat')} className="flex flex-col items-center justify-center gap-2 p-4 bg-surface-container-lowest border border-outline-variant rounded-lg hover:border-primary hover:text-primary transition-all">
-                <span className="material-symbols-outlined">auto_awesome</span>
-                <span className="text-[11px] font-bold">AI Chat</span>
-              </button>
+              {userRole !== 'Desk Officer' && (
+                <button onClick={() => navigate('/chat')} className="flex flex-col items-center justify-center gap-2 p-4 bg-surface-container-lowest border border-outline-variant rounded-lg hover:border-primary hover:text-primary transition-all">
+                  <span className="material-symbols-outlined">auto_awesome</span>
+                  <span className="text-[11px] font-bold">AI Chat</span>
+                </button>
+              )}
             </div>
           </div>
 

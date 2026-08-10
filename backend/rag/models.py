@@ -38,7 +38,8 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     query: str
     history: List[ChatMessage] = []
-    top_k: int = 5
+    top_k: int = 2
+    language: str = "English"
 
 class ChatResponse(BaseModel):
     answer: str

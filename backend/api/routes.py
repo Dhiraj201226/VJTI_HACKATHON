@@ -18,7 +18,7 @@ router = APIRouter()
 @router.get("/models")
 def get_models(provider: str = "groq"):
     if provider == "groq":
-        return {"models": ["llama3-70b-8192", "llama3-8b-8192", "mixtral-8x7b-32768", "gemma-7b-it", "gemma4:31b-cloud"]}
+        return {"models": ["llama3-70b-8192", "llama3-8b-8192", "mixtral-8x7b-32768", "gemma-7b-it", "gemma4:31b"]}
     elif provider == "ollama":
         import requests
         try:
@@ -26,10 +26,12 @@ def get_models(provider: str = "groq"):
             if res.status_code == 200:
                 data = res.json()
                 models = [m["name"] for m in data.get("models", [])]
+                if "gemma4:31b" not in models:
+                    models.append("gemma4:31b")
                 return {"models": models}
         except Exception:
             pass
-        return {"models": ["qwen2:1.5b", "llama3:8b", "qwen2:7b"]} # fallback
+        return {"models": ["gemma4:31b", "llama3:8b", "qwen2:7b"]} # fallback
     return {"models": []}
 
 
@@ -61,7 +63,12 @@ def initiate_draft(request: DraftRequest):
         results = get_qdrant_results_as_dict(objective, top_k=3)
         
         # 2. Conflict detection
-        conflicts = detect_conflicts(results, provider=request.llm_provider, model=request.llm_model)
+        # Prevent hallucinated conflicts from low-relevance documents
+        max_score = max(results.get("scores", [[]])[0]) if results.get("scores", [[]])[0] else 0.0
+        if max_score > 0.65:
+            conflicts = detect_conflicts(results, objective, provider=request.llm_provider, model=request.llm_model)
+        else:
+            conflicts = []
         
         # 3. If conflicts exist, return them for officer resolution
         if conflicts:
@@ -182,46 +189,15 @@ def generate_draft(request: GenerateRequest):
         finally:
             db.close()
         
-        # Store generated GR in RAG
-        try:
-            from rag.embedder import get_embedding
-            from rag.qdrant_db import upload_chunks
-            from rag.models import GRChunk
-            import random
-            
-            doc_text = f"Government Resolution regarding {fields.subject}. {body_text} Dept: {fields.department}. Date: {fields.date}. GR: {fields.gr_number}"
-            
-            # Try to extract an integer from gr_number for the DB schema, else random
-            gr_no_str = ''.join(filter(str.isdigit, str(fields.gr_number)))
-            gr_no_int = int(gr_no_str) if gr_no_str else random.randint(100000, 999999)
-            
-            chunk = GRChunk(
-                gr_no=gr_no_int,
-                department=fields.department,
-                source_file="Generated_AI_Draft",
-                language=request.language or "Marathi",
-                chunk_id=1,
-                text=doc_text
-            )
-            
-            embedding = get_embedding(doc_text)
-            upload_chunks([chunk], [embedding])
-            try:
-                print(f"Successfully saved GR {fields.gr_number} to Qdrant")
-            except UnicodeEncodeError:
-                print("Successfully saved GR to Qdrant (omitting GR number due to encoding)")
-        except Exception as e:
-            try:
-                print(f"Error adding to RAG: {repr(e)}")
-            except UnicodeEncodeError:
-                print("Error adding to RAG (omitting details due to encoding)")
+        # Ingestion moved to secy_approve_gr
         
         return {
             "status": "success",
             "pdf_url": f"/api/download/{os.path.basename(pdf_path)}",
             "docx_url": f"/api/download/{os.path.basename(docx_path)}",
             "json_data": json_response.dict(),
-            "conflict_score": final_conflict_score
+            "conflict_score": final_conflict_score,
+            "gr_id": gr_id
         }
     except Exception as e:
         import traceback
@@ -229,11 +205,19 @@ def generate_draft(request: GenerateRequest):
         raise HTTPException(status_code=500, detail=traceback.format_exc())
 
 from fastapi import Body
+from pydantic import BaseModel
+from typing import Optional
 from services.legal_service import check_constitutional_validity
 
+class LegalReviewPayload(BaseModel):
+    gr_json: dict
+    llm_provider: Optional[str] = "groq"
+    llm_model: Optional[str] = None
+
 @router.post("/draft/legal_review")
-def legal_review(gr_json: dict = Body(...)):
-    review = check_constitutional_validity(gr_json)
+def legal_review(payload: LegalReviewPayload):
+    gr_json = payload.gr_json
+    review = check_constitutional_validity(gr_json, provider=payload.llm_provider, model=payload.llm_model)
     
     # Store the legal review in the RAG vector DB
     try:
@@ -435,7 +419,15 @@ def edit_draft(gr_id: int, request: EditDraftRequest):
                 gr.desk_officer_hash = new_hash
             
         db.commit()
-        return {"status": "success", "message": "Draft edited, regenerated, and hash updated."}
+        import os
+        return {
+            "status": "success", 
+            "message": "Draft edited, regenerated, and hash updated.",
+            "pdf_url": f"/api/download/{os.path.basename(pdf_path)}",
+            "docx_url": f"/api/download/{os.path.basename(docx_path)}",
+            "json_data": json_data.dict(),
+            "hash": new_hash
+        }
     except Exception as e:
         import traceback
         db.rollback()
@@ -513,7 +505,48 @@ def secy_approve_gr(gr_id: int, request: ApproveRequest):
             gr.current_hash = file_hash  # Fix: Ensure current_hash tracks the final QR-stamped file!
             
         db.commit()
-        return {"status": "success", "message": "Approved and Sealed", "hash": gr.sha256_hash}
+        
+        # Store approved GR in RAG
+        try:
+            import json
+            from rag.embedder import get_embedding
+            from rag.qdrant_db import upload_chunks
+            from rag.models import GRChunk
+            import random
+            
+            draft_data = json.loads(gr.draft_json)
+            template_fields = draft_data.get("template_fields", {})
+            body_lines = template_fields.get("body", [])
+            body_text = " ".join(body_lines) if isinstance(body_lines, list) else str(body_lines)
+            
+            doc_text = f"Government Resolution regarding {gr.subject}. {body_text} Dept: {gr.department}. Date: {gr.date}. GR: {gr.gr_number}"
+            
+            # Try to extract an integer from gr_number for the DB schema, else random
+            gr_no_str = ''.join(filter(str.isdigit, str(gr.gr_number)))
+            gr_no_int = int(gr_no_str) if gr_no_str else random.randint(100000, 999999)
+            
+            chunk = GRChunk(
+                gr_no=gr_no_int,
+                department=gr.department,
+                source_file="Generated_AI_Draft_Approved",
+                language="Marathi", # default for now or parse from somewhere
+                chunk_id=1,
+                text=doc_text
+            )
+            
+            embedding = get_embedding(doc_text)
+            upload_chunks([chunk], [embedding])
+            try:
+                print(f"Successfully saved Approved GR to Qdrant")
+            except:
+                pass
+        except Exception as e:
+            try:
+                print("Error adding Approved GR to RAG")
+            except:
+                pass
+
+        return {"status": "success", "message": "Approved, Sealed, and Ingested to Database", "hash": gr.sha256_hash}
     finally:
         db.close()
 

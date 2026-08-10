@@ -7,9 +7,9 @@ import json
 
 client = Groq(api_key=settings.GROQ_API_KEY)
 
-def detect_conflicts(retrieved_chunks: Dict[str, Any], provider: str = "groq", model: str = None) -> List[Conflict]:
+def detect_conflicts(retrieved_chunks: Dict[str, Any], objective: str, provider: str = "groq", model: str = None) -> List[Conflict]:
     """
-    Analyzes retrieved chunks for actual semantic conflicts using LLM reasoning.
+    Analyzes retrieved chunks for actual semantic conflicts against the user's objective using LLM reasoning.
     Finds overlapping or contradictory policies from the Qdrant DB.
     """
     docs = retrieved_chunks.get('documents', [[]])[0]
@@ -21,14 +21,23 @@ def detect_conflicts(retrieved_chunks: Dict[str, Any], provider: str = "groq", m
     
     prompt = f"""
     You are an AI assisting the Maharashtra Government.
-    Review the following retrieved policies/GRs for any contradictions, 
-    overlaps, or conflicts between them regarding a unified objective.
+    Review the following retrieved policies/GRs for any contradictions, overlaps, or conflicts against the user's PROPOSED NEW DRAFT OBJECTIVE.
     
-    Context:
+    CRITICAL INSTRUCTION:
+    1. DO NOT perform any legal or constitutional checks. Focus EXCLUSIVELY on administrative policy conflicts or financial overlaps.
+    2. STRICT ENTITY AND TOPIC MATCHING (CRITICAL): If the Proposed New Draft Objective is about a completely different institution, project, or topic than the Retrieved Existing Policies, there is NO CONFLICT. For example, converting 'SPIT' or 'COEP' to a university has NOTHING to do with 'VIT' purchasing organic waste convertors, or Electoral Literacy Boards under SVEEP. In such cases, you MUST return an empty list `[]`.
+    3. Do NOT hallucinate conflicts between unrelated topics just because they were retrieved.
+    4. IF YOU ARE UNSURE, OR IF THE TOPICS ARE ONLY LOOSELY RELATED, ASSUME NO CONFLICT AND RETURN AN EMPTY LIST `[]`.
+    5. A CONFLICT ONLY EXISTS IF BOTH THE PROPOSED OBJECTIVE AND THE EXISTING POLICY REFER TO THE EXACT SAME SUBJECT OR INSTITUTION, AND THEIR DIRECTIONS EXPLICITLY CONTRADICT.
+    
+    Proposed New Draft Objective:
+    {objective}
+    
+    Retrieved Existing Policies (Context):
     {context_str}
     
-    If there are conflicts (e.g. one policy says X, another says Y), return a JSON list of them.
-    If no conflicts, return [].
+    If the proposed objective administratively contradicts or overrides the existing policies, return a JSON list of them.
+    If no administrative policy conflicts, return an empty conflicts list.
     
     Output exactly in this JSON format:
     {{
@@ -37,7 +46,7 @@ def detect_conflicts(retrieved_chunks: Dict[str, Any], provider: str = "groq", m
           "conflict_id": "unique string id",
           "old_policy": "Description of policy A",
           "latest_policy": "Description of policy B",
-          "reason": "Why they conflict",
+          "reason": "Why they administratively conflict (no legal reasoning)",
           "recommendation": "How the officer should resolve this"
         }}
       ]
@@ -52,11 +61,12 @@ def detect_conflicts(retrieved_chunks: Dict[str, Any], provider: str = "groq", m
     try:
         if provider == "ollama":
             import requests
-            target_model = model if model else "qwen2:1.5b"
+            target_model = model if model else "gemma4:31b"
             res = requests.post("http://localhost:11434/api/chat", json={
                 "model": target_model,
                 "messages": messages,
                 "stream": False,
+                "format": "json",
                 "options": {"temperature": 0.1, "num_ctx": 4096}
             }, timeout=3000)
             res.raise_for_status()
@@ -119,7 +129,10 @@ def detect_conflicts(retrieved_chunks: Dict[str, Any], provider: str = "groq", m
                 for c in conflicts_obj:
                     c.similarity_score = fallback_score
                     
-            return conflicts_obj
+            # Filter out low-similarity conflicts (Threshold: 50%)
+            filtered_conflicts = [c for c in conflicts_obj if c.similarity_score >= 50]
+            
+            return filtered_conflicts
         except Exception as e:
             print(f"Conflict detection error: {e}. Raw content: {content[:100]}")
             return []

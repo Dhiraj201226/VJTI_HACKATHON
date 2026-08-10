@@ -1,6 +1,6 @@
 import concurrent.futures
-from sentence_transformers import SentenceTransformer
 from config import settings
+from sentence_transformers import SentenceTransformer
 
 # Load model globally to avoid reloading it multiple times
 model = SentenceTransformer(settings.EMBEDDING_MODEL_NAME)

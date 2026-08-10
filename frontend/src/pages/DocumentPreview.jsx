@@ -2,12 +2,17 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { checkLegalCompliance, translateDraft } from '../api/client';
 
-export default function DocumentPreview({ draftState }) {
+export default function DocumentPreview({ draftState, setDraftState }) {
   const navigate = useNavigate();
   const [isReviewing, setIsReviewing] = useState(false);
   const [legalResult, setLegalResult] = useState(null);
   const [isTranslating, setIsTranslating] = useState(false);
   const [translationResult, setTranslationResult] = useState(null);
+  
+  // Editing state
+  const [isEditing, setIsEditing] = useState(false);
+  const [editForm, setEditForm] = useState(null);
+  
   const { finalResult } = draftState;
 
   if (!finalResult) {
@@ -19,9 +24,9 @@ export default function DocumentPreview({ draftState }) {
     );
   }
 
-  const { json_data, docx_url, pdf_url, conflict_score } = finalResult;
+  const { json_data, docx_url, pdf_url, conflict_score, gr_id } = finalResult;
   const fields = json_data.template_fields;
-  const baseUrl = "http://localhost:8080"; // Should be env var
+  const baseUrl = `http://${window.location.hostname}:8080`; // Should be env var
 
   const handleLegalReview = async () => {
     setIsReviewing(true);
@@ -55,6 +60,57 @@ export default function DocumentPreview({ draftState }) {
       setTranslationResult("Failed to translate document. Check console for errors.");
     } finally {
       setIsTranslating(false);
+    }
+  };
+
+  const handleEditInit = () => {
+    setIsEditing(true);
+    setEditForm({
+      subject: fields.subject || '',
+      body: Array.isArray(fields.body) ? fields.body.join('\n\n') : (fields.body || ''),
+      clauses: Array.isArray(fields.clauses) ? fields.clauses.join('\n\n') : (fields.clauses || ''),
+      financial_implications: fields.financial_implications || ''
+    });
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editForm) return;
+    try {
+      const parsed = { ...json_data };
+      parsed.template_fields.subject = editForm.subject;
+      parsed.template_fields.body = editForm.body.split('\n\n');
+      parsed.template_fields.clauses = editForm.clauses.split('\n\n');
+      parsed.template_fields.financial_implications = editForm.financial_implications;
+
+      const response = await fetch(`${baseUrl}/api/draft/${gr_id}/edit`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          draft_json: JSON.stringify(parsed),
+          author_role: 'Desk Officer',
+          notes: "Initial draft edits before forwarding."
+        })
+      });
+      const responseData = await response.json();
+      
+      if (responseData.status === "success") {
+        setDraftState({
+          ...draftState,
+          finalResult: {
+            ...finalResult,
+            json_data: responseData.json_data,
+            pdf_url: responseData.pdf_url,
+            docx_url: responseData.docx_url,
+            current_hash: responseData.hash
+          }
+        });
+        alert('Draft Regenerated successfully!');
+        setIsEditing(false);
+      } else {
+        alert("Error saving edits");
+      }
+    } catch (e) {
+      alert("Error saving edits");
     }
   };
 
@@ -115,9 +171,9 @@ export default function DocumentPreview({ draftState }) {
               </button>
             </div>
           ) : (
-            <div className="w-full max-w-[210mm] h-[297mm] bg-white shadow-2xl overflow-hidden relative">
+            <div className="w-full max-w-[210mm] h-[80vh] xl:h-[90vh] bg-white shadow-2xl overflow-hidden relative">
               <iframe 
-                src={`${baseUrl}${pdf_url}#toolbar=0`} 
+                src={`${baseUrl}${pdf_url}?t=${finalResult.current_hash || Date.now()}#toolbar=0`} 
                 className="w-full h-full border-none"
                 title="GR PDF Preview"
               />
@@ -146,35 +202,69 @@ export default function DocumentPreview({ draftState }) {
                 Verify if this drafted GR violates any Indian laws or constitutional principles using the AI Legal Advisor.
               </p>
               {/* Action Buttons */}
-              <div className="flex gap-4">
-                <button 
-                  onClick={handleLegalReview}
-                  disabled={isReviewing}
-                  className="flex-1 bg-surface-container-high border-2 border-outline rounded-lg p-4 flex flex-col items-center justify-center gap-2 hover:bg-surface-container-highest transition-colors disabled:opacity-50"
-                >
-                  <span className="material-symbols-outlined text-3xl text-primary">
-                    {isReviewing ? 'hourglass_empty' : 'gavel'}
-                  </span>
-                  <span className="font-bold text-on-surface">
-                    {isReviewing ? 'Analyzing...' : 'Run Legal Review'}
-                  </span>
-                </button>
+              <div className="flex flex-col gap-3">
+                <div className="flex gap-3">
+                  <button 
+                    onClick={handleLegalReview}
+                    disabled={isReviewing}
+                    className="flex-1 bg-surface-container-high border-2 border-outline rounded-lg p-3 flex flex-col items-center justify-center gap-1 hover:bg-surface-container-highest transition-colors disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-2xl text-primary">
+                      {isReviewing ? 'hourglass_empty' : 'gavel'}
+                    </span>
+                    <span className="font-bold text-on-surface text-sm text-center">
+                      {isReviewing ? 'Analyzing...' : 'Run Legal Review'}
+                    </span>
+                  </button>
+
+                  <button 
+                    onClick={handleEditInit}
+                    className="flex-1 bg-amber-100 border-2 border-amber-300 rounded-lg p-3 flex flex-col items-center justify-center gap-1 hover:bg-amber-200 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-2xl text-amber-700">edit</span>
+                    <span className="font-bold text-amber-900 text-sm text-center">Edit Draft</span>
+                  </button>
+                </div>
 
                 <button 
                   onClick={() => {
                     alert("Success! The draft has been securely forwarded to the Deputy Secretary's Approval Queue.");
                     window.location.href = "/";
                   }}
-                  className="flex-1 bg-primary text-white border-2 border-primary rounded-lg p-4 flex flex-col items-center justify-center gap-2 hover:brightness-110 transition-colors"
+                  className="w-full bg-primary text-white border-2 border-primary rounded-lg p-3 flex flex-row items-center justify-center gap-2 hover:brightness-110 transition-colors"
                 >
-                  <span className="material-symbols-outlined text-3xl">
-                    send
-                  </span>
-                  <span className="font-bold">
-                    Forward to Deputy Secy
-                  </span>
+                  <span className="material-symbols-outlined text-2xl">send</span>
+                  <span className="font-bold">Forward to Deputy Secy</span>
                 </button>
               </div>
+
+              {isEditing && editForm && (
+                <div className="mt-4 p-4 rounded-lg border bg-white shadow-inner">
+                  <h3 className="font-bold text-lg text-primary mb-3">Edit Document Text</h3>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">Subject</label>
+                      <input type="text" className="w-full border p-2 rounded" value={editForm.subject} onChange={e => setEditForm({...editForm, subject: e.target.value})} />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">Resolution Body (Preamble)</label>
+                      <textarea className="w-full border p-2 rounded" rows="5" value={editForm.body} onChange={e => setEditForm({...editForm, body: e.target.value})} />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">Clauses</label>
+                      <textarea className="w-full border p-2 rounded" rows="4" value={editForm.clauses} onChange={e => setEditForm({...editForm, clauses: e.target.value})} />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">Financial Implications</label>
+                      <textarea className="w-full border p-2 rounded" rows="3" value={editForm.financial_implications} onChange={e => setEditForm({...editForm, financial_implications: e.target.value})} />
+                    </div>
+                    <div className="flex gap-2 pt-2">
+                      <button onClick={handleSaveEdit} className="bg-primary text-white px-4 py-2 rounded font-bold hover:bg-blue-700">Save Edits & Regenerate Document</button>
+                      <button onClick={() => setIsEditing(false)} className="bg-gray-300 px-4 py-2 rounded hover:bg-gray-400">Cancel</button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {legalResult && (
                 <div className={`mt-4 p-4 rounded-lg border ${legalResult.is_valid ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>

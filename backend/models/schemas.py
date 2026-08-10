@@ -61,6 +61,7 @@ class FinalDraftResponse(BaseModel):
     pdf_url: str
     docx_url: str
     json_data: LLMDraftResponse
+    gr_id: Optional[int] = None
     conflict_score: Optional[int] = None
 
 class FAQRequest(BaseModel):
@@ -73,3 +74,21 @@ class ReviewRequest(BaseModel):
 
 class ApproveRequest(BaseModel):
     notes: str
+
+class JarvisRequest(BaseModel):
+    prompt: str
+    language: Optional[str] = "English"
+    llm_provider: Optional[str] = "groq"
+    llm_model: Optional[str] = None
+    context: Optional[Dict[str, Any]] = None
+    conversation_history: List[Dict[str, str]] = []
+
+class JarvisResponse(BaseModel):
+    intent: str
+    text_response: Optional[str] = None
+    final_pdf_url: Optional[str] = None
+    actions_summary: List[str] = []
+    inferred_parameters: Optional[Dict[str, Any]] = None
+    context: Optional[Dict[str, Any]] = None
+    missing_fields: Optional[List[str]] = None
+    conflict_options: Optional[List[Dict[str, str]]] = None

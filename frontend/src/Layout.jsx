@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { NavLink } from 'react-router-dom';
 
-export default function Layout({ children, userRole, setUserRole }) {
+export default function Layout({ children, userRole, setUserRole, globalLanguage, setGlobalLanguage }) {
   const navigate = useNavigate();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
@@ -41,12 +41,7 @@ export default function Layout({ children, userRole, setUserRole }) {
                 </button>
               </li>
             )}
-            <li>
-              <button onClick={() => navigate('/conflicts')} className="w-full flex items-center gap-3 px-gutter py-3 text-on-surface-variant hover:bg-surface-container-high transition-all active:scale-95">
-                <span className="material-symbols-outlined">rule</span>
-                <span className="font-body-sm text-body-sm">Conflict Detection</span>
-              </button>
-            </li>
+
             {(userRole === 'Deputy Secretary' || userRole === 'Secretary') && (
               <li>
                 <button onClick={() => navigate('/queue')} className="w-full flex items-center gap-3 px-gutter py-3 text-on-surface-variant hover:bg-surface-container-high transition-all active:scale-95">
@@ -57,12 +52,22 @@ export default function Layout({ children, userRole, setUserRole }) {
                 </button>
               </li>
             )}
-            <li>
-              <NavLink to="/chat" className={({isActive}) => `flex items-center gap-3 px-gutter py-3 transition-all ${isActive ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:bg-surface-container-high'}`}>
-                <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>psychology</span>
-                <span className="font-body-sm text-body-sm">AI Chat</span>
-              </NavLink>
-            </li>
+            {userRole === 'Desk Officer' && (
+              <li>
+                <NavLink to="/jarvis" className={({isActive}) => `flex items-center gap-3 px-gutter py-3 transition-all ${isActive ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:bg-surface-container-high'}`}>
+                  <span className="material-symbols-outlined text-blue-500 animate-pulse">smart_toy</span>
+                  <span className="font-body-sm text-body-sm font-bold text-blue-400">JARVIS Auto-Pilot</span>
+                </NavLink>
+              </li>
+            )}
+            {userRole !== 'Desk Officer' && (
+              <li>
+                <NavLink to="/chat" className={({isActive}) => `flex items-center gap-3 px-gutter py-3 transition-all ${isActive ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:bg-surface-container-high'}`}>
+                  <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>psychology</span>
+                  <span className="font-body-sm text-body-sm">AI Chat</span>
+                </NavLink>
+              </li>
+            )}
             <li>
               <NavLink to="/versions" className={({isActive}) => `flex items-center gap-3 px-gutter py-3 transition-all ${isActive ? 'bg-primary-container text-on-primary-container' : 'text-on-surface-variant hover:bg-surface-container-high'}`}>
                 <span className="material-symbols-outlined">history</span>
@@ -84,6 +89,41 @@ export default function Layout({ children, userRole, setUserRole }) {
           </ul>
         </nav>
         <div className="px-gutter pt-stack-md border-t border-outline-variant">
+          
+          <div className="flex flex-col gap-2 mb-4 p-3 bg-gradient-to-br from-surface-container-highest to-surface-container-lowest rounded-xl shadow-inner border border-outline-variant/50">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="material-symbols-outlined text-[16px] text-primary/70">language</span>
+              <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">System Language</span>
+            </div>
+            
+            <div className="relative flex bg-surface-container-high/50 rounded-lg p-1 backdrop-blur-sm shadow-sm border border-outline-variant/30">
+              {/* Sliding Pill Background */}
+              <div 
+                className={`absolute inset-y-1 w-[calc(50%-4px)] bg-primary rounded-md shadow-md transition-all duration-300 cubic-bezier(0.4, 0, 0.2, 1) z-0 ${
+                  globalLanguage === 'English' ? 'left-1' : 'left-[calc(50%+2px)]'
+                }`}
+              ></div>
+              
+              <button 
+                onClick={() => setGlobalLanguage('English')}
+                className={`relative z-10 flex-1 flex items-center justify-center py-1.5 text-xs font-bold rounded-md transition-colors duration-300 ${
+                  globalLanguage === 'English' ? 'text-white' : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                English
+              </button>
+              
+              <button 
+                onClick={() => setGlobalLanguage('Marathi')}
+                className={`relative z-10 flex-1 flex items-center justify-center py-1.5 text-xs font-bold rounded-md transition-colors duration-300 ${
+                  globalLanguage === 'Marathi' ? 'text-white' : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                मराठी
+              </button>
+            </div>
+          </div>
+
           <button className="w-full flex items-center gap-3 py-2 text-on-surface-variant hover:bg-surface-container-high transition-all">
             <span className="material-symbols-outlined">settings</span>
             <span className="font-body-sm text-body-sm">Settings</span>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { getDraftHistory } from '../api/client';
 
-const ApprovalQueue = ({ userRole }) => {
+const ApprovalQueue = ({ userRole, globalLanguage }) => {
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -14,7 +14,7 @@ const ApprovalQueue = ({ userRole }) => {
 
   useEffect(() => {
     fetchQueue();
-  }, [userRole]);
+  }, [userRole, globalLanguage]);
 
   const fetchQueue = async () => {
     try {
@@ -64,7 +64,7 @@ const ApprovalQueue = ({ userRole }) => {
       parsed.template_fields.clauses = editForm.clauses.split('\n\n');
       parsed.template_fields.financial_implications = editForm.financial_implications;
 
-      await fetch(`http://localhost:8080/api/draft/${selectedGR.id}/edit`, {
+      await fetch(`http://${window.location.hostname}:8080/api/draft/${selectedGR.id}/edit`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -85,14 +85,14 @@ const ApprovalQueue = ({ userRole }) => {
   const handleAction = async () => {
     try {
       if (userRole === 'Deputy Secretary') {
-        await fetch(`http://localhost:8080/api/draft/${selectedGR.id}/review`, {
+        await fetch(`http://${window.location.hostname}:8080/api/draft/${selectedGR.id}/review`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ notes })
         });
         alert('Forwarded to Secretary');
       } else if (userRole === 'Secretary') {
-        await fetch(`http://localhost:8080/api/draft/${selectedGR.id}/approve`, {
+        await fetch(`http://${window.location.hostname}:8080/api/draft/${selectedGR.id}/approve`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ notes })
@@ -113,7 +113,7 @@ const ApprovalQueue = ({ userRole }) => {
         alert("Please provide a reason for rejection in the notes field.");
         return;
       }
-      await fetch(`http://localhost:8080/api/draft/${selectedGR.id}/reject`, {
+      await fetch(`http://${window.location.hostname}:8080/api/draft/${selectedGR.id}/reject`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notes })
@@ -146,10 +146,11 @@ const ApprovalQueue = ({ userRole }) => {
           
           <h2 className="text-xl font-bold mb-4">Review GR: {selectedGR.gr_number}</h2>
           
-          {selectedGR.ds_notes && (
+          {(selectedGR.desk_officer_notes || selectedGR.deputy_secy_notes) && (
             <div className="mb-4 p-4 bg-blue-50 border-l-4 border-blue-500 rounded text-sm text-blue-800 whitespace-pre-wrap">
               <strong>Prior Remarks / Edits log:</strong>
-              <br/>{selectedGR.ds_notes}
+              {selectedGR.desk_officer_notes && <><br/><strong>Desk Officer:</strong> {selectedGR.desk_officer_notes}</>}
+              {selectedGR.deputy_secy_notes && <><br/><strong>Deputy Secretary:</strong> {selectedGR.deputy_secy_notes}</>}
             </div>
           )}
 
@@ -157,7 +158,7 @@ const ApprovalQueue = ({ userRole }) => {
             <p><strong>Department:</strong> {selectedGR.department}</p>
             <p><strong>Subject:</strong> {selectedGR.subject}</p>
             <p className="mt-2 text-sm">
-              <a href={`http://localhost:8080${selectedGR.pdf_url}`} target="_blank" rel="noreferrer" className="text-blue-600 underline font-bold">
+              <a href={`http://${window.location.hostname}:8080${selectedGR.pdf_url}`} target="_blank" rel="noreferrer" className="text-blue-600 underline font-bold">
                 View Current Draft PDF
               </a>
             </p>

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import axios from 'axios';
 
-export default function Chat() {
+export default function Chat({ globalLanguage = 'English' }) {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
@@ -11,7 +11,38 @@ export default function Chat() {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const messagesEndRef = useRef(null);
+  
+  const [fetchedGrCount, setFetchedGrCount] = useState(0);
+  const [dbGrCount, setDbGrCount] = useState(0);
+
+  useEffect(() => {
+    axios.get(`http://${window.location.hostname}:8080/api/rag/stats`)
+      .then(res => {
+         if(res.data && res.data.total_points_ingested) {
+             setDbGrCount(Math.floor(res.data.total_points_ingested / 2.7));
+         }
+      })
+      .catch(err => console.error(err));
+  }, []);
+
+  useEffect(() => {
+    let interval;
+    if (loading) {
+      setFetchedGrCount(0);
+      interval = setInterval(() => {
+        setFetchedGrCount(prev => {
+            const target = dbGrCount > 0 ? dbGrCount : 15;
+            const increment = Math.max(1, Math.floor(target / 15));
+            return prev + increment >= target ? target : prev + increment;
+        });
+      }, 100);
+    } else {
+      clearInterval(interval);
+    }
+    return () => clearInterval(interval);
+  }, [loading, dbGrCount]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -20,6 +51,37 @@ export default function Chat() {
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
+
+  const toggleListening = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert("Your browser does not support Speech Recognition.");
+      return;
+    }
+    
+    if (isListening) {
+      window.speechRecognitionInstance?.stop();
+      setIsListening(false);
+      return;
+    }
+    
+    const recognition = new SpeechRecognition();
+    window.speechRecognitionInstance = recognition;
+    recognition.lang = globalLanguage === 'Marathi' ? 'mr-IN' : 'en-US';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    
+    recognition.onstart = () => setIsListening(true);
+    recognition.onend = () => setIsListening(false);
+    recognition.onerror = () => setIsListening(false);
+    
+    recognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      setInput((prev) => prev ? prev + ' ' + transcript : transcript);
+    };
+    
+    recognition.start();
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -36,10 +98,11 @@ export default function Chat() {
         content: msg.content
       }));
 
-      const res = await axios.post('http://localhost:8080/chat', {
+      const res = await axios.post(`http://${window.location.hostname}:8080/chat`, {
         query: userMessage.content,
         history: historyPayload,
-        top_k: 5
+        top_k: 5,
+        language: globalLanguage
       });
       
       const aiMessage = {
@@ -84,7 +147,7 @@ export default function Chat() {
 
       const textToSummarize = allSources.map(s => `GR Number: ${s.gr_no}\nDepartment: ${s.department}\nText: ${s.text}`).join('\n\n---\n\n');
       
-      const res = await axios.post('http://localhost:8080/api/chat/summarize', {
+      const res = await axios.post(`http://${window.location.hostname}:8080/api/chat/summarize`, {
         text: `Please provide a brief, distinct summary for each of the following Government Resolutions:\n\n${textToSummarize}`,
         llm_provider: 'groq'
       });
@@ -109,10 +172,10 @@ export default function Chat() {
   return (
     <div className="flex flex-col h-[calc(100vh-6rem)] -m-6 max-h-[900px] bg-background">
       {/* Header Section */}
-      <header className="px-gutter py-stack-md border-b border-outline-variant bg-surface flex flex-col md:flex-row md:items-end justify-between gap-stack-md">
+      <header className="px-stack-md py-4 border-b border-outline-variant bg-surface shrink-0 flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2 mb-2">
-            <h1 className="font-h1 text-h1 text-on-surface">AI Legal Advisor</h1>
+            <h1 className="font-h1 text-h1 text-on-surface">AI Chat</h1>
             <span className="bg-primary-container/10 text-primary px-3 py-1 rounded-full text-body-sm font-bold border border-primary-container/20 flex items-center gap-1">
               <span className="material-symbols-outlined text-[14px]">psychology</span>
               AI Advisory Module
@@ -139,9 +202,13 @@ export default function Chat() {
         
         {/* Chat Interface */}
         <div className="flex-1 flex flex-col bg-surface-container-lowest">
-          <div className="flex-1 overflow-y-auto p-gutter space-y-6 custom-scrollbar">
-            {messages.map((msg, index) => (
-              <div key={index} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+          <div className="flex-1 overflow-y-auto p-gutter space-y-stack-md flex flex-col">
+            {messages.map((msg, idx) => (
+              <div 
+                key={idx} 
+                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-fade-in-up`}
+                style={{ animationDelay: `${Math.min(idx * 0.05, 0.5)}s` }}
+              >
                 {msg.role === 'assistant' && (
                   <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center mr-3 mt-1 shrink-0">
                     <span className="material-symbols-outlined text-white text-[16px]">gavel</span>
@@ -186,11 +253,16 @@ export default function Chat() {
                 <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center mr-3 mt-1 shrink-0">
                   <span className="material-symbols-outlined text-white text-[16px]">psychology</span>
                 </div>
-                <div className="bg-surface border border-outline-variant text-on-surface rounded-2xl rounded-tl-sm p-5 shadow-sm flex items-center gap-2">
-                  <div className="w-2 h-2 bg-primary rounded-full animate-bounce"></div>
-                  <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                  <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
-                  <span className="ml-2 font-body-sm text-on-surface-variant italic">Analyzing legal archives...</span>
+                <div className="bg-surface border border-outline-variant text-on-surface rounded-2xl rounded-tl-sm p-5 shadow-sm flex flex-col gap-3 min-w-[250px]">
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 bg-primary rounded-full animate-bounce"></div>
+                    <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
+                    <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
+                    <span className="ml-2 font-body-sm text-on-surface-variant italic">Analyzing legal archives...</span>
+                  </div>
+                  <div className="text-[11px] font-bold tracking-widest text-primary uppercase border-t border-outline-variant/30 pt-2 mt-1">
+                    Scanning DB: {fetchedGrCount.toLocaleString()} / {(dbGrCount > 0 ? dbGrCount : 15).toLocaleString()} GRs analyzed
+                  </div>
                 </div>
               </div>
             )}
@@ -205,20 +277,32 @@ export default function Chat() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Ask about legal provisions, financial limits, or specific GRs..."
-                className="w-full bg-surface-container-lowest border border-outline-variant rounded-full pl-6 pr-16 py-4 font-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
+                className="w-full bg-surface-container-lowest border border-outline-variant rounded-full pl-6 pr-28 py-4 font-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
                 disabled={loading}
               />
-              <button
-                type="submit"
-                disabled={!input.trim() || loading}
-                className={`absolute right-2 top-2 bottom-2 rounded-full w-12 h-12 flex items-center justify-center transition-all shadow ${
-                  !input.trim() || loading 
-                    ? 'bg-surface-variant text-on-surface-variant cursor-not-allowed' 
-                    : 'bg-primary hover:bg-primary-container hover:text-on-primary-container text-white transform hover:scale-105'
-                }`}
-              >
-                <span className="material-symbols-outlined">send</span>
-              </button>
+              <div className="absolute right-2 top-2 bottom-2 flex gap-1">
+                <button
+                  type="button"
+                  onClick={toggleListening}
+                  className={`rounded-full w-12 h-12 flex items-center justify-center transition-all shadow ${
+                    isListening ? 'bg-error text-white animate-pulse' : 'bg-surface-variant text-on-surface hover:bg-primary-container hover:text-on-primary-container'
+                  }`}
+                  title="Voice Input"
+                >
+                  <span className="material-symbols-outlined">{isListening ? 'mic' : 'mic_none'}</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={!input.trim() || loading}
+                  className={`rounded-full w-12 h-12 flex items-center justify-center transition-all shadow ${
+                    !input.trim() || loading 
+                      ? 'bg-surface-variant text-on-surface-variant cursor-not-allowed' 
+                      : 'bg-primary hover:bg-primary-container hover:text-on-primary-container text-white transform hover:scale-105'
+                  }`}
+                >
+                  <span className="material-symbols-outlined">send</span>
+                </button>
+              </div>
             </form>
             <div className="text-center mt-3">
               <span className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">

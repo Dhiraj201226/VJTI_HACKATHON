@@ -10,3 +10,5 @@ python-dotenv==1.0.1
 sqlalchemy==2.0.30
 qdrant-client
 transformers
+pdf2image
+pytesseract
