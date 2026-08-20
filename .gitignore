@@ -1,12 +1,9 @@
 backend/venv/
 */__pycache__/
-qdrant_storage/
 node_modules/
 frontend/node_modules/
 backend/.env
-mahGRs/
 temp_ui/
-data/
 backend/data/
 *.db
 backend/*.db
