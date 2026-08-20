@@ -6,6 +6,19 @@ from models.schemas import LLMDraftResponse
 
 client = Groq(api_key=settings.GROQ_API_KEY)
 
+def _call_ollama(messages: list, target_model: str, format: str = None) -> str:
+    import requests
+    payload = {
+        "model": target_model,
+        "messages": messages,
+        "stream": False
+    }
+    if format:
+        payload["format"] = format
+    res = requests.post("http://localhost:11434/api/chat", json=payload, timeout=3000)
+    res.raise_for_status()
+    return res.json()["message"]["content"]
+
 def build_prompt(objective: str, context: str, decisions: str, language: str) -> str:
     return f"""
 You are an expert Government Resolution (GR) drafting AI for the Government of Maharashtra.
@@ -171,9 +184,15 @@ def generate_gr_json(objective: str, retrieved_chunks: dict, officer_decisions: 
         
         # Sanitize for small local models that don't perfectly follow the schema
         if "references" in parsed_json and isinstance(parsed_json["references"], list):
+            new_refs = []
             for ref in parsed_json["references"]:
-                if isinstance(ref, dict) and "title" not in ref:
-                    ref["title"] = ref.get("gr_number", "Reference Document")
+                if isinstance(ref, str):
+                    continue  # Ignore strings like "No references found in context"
+                if isinstance(ref, dict):
+                    if "title" not in ref:
+                        ref["title"] = ref.get("gr_number", "Reference Document")
+                    new_refs.append(ref)
+            parsed_json["references"] = new_refs
                     
         if "template_fields" in parsed_json and isinstance(parsed_json["template_fields"], dict):
             tf = parsed_json["template_fields"]

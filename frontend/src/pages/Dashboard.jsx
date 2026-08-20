@@ -82,7 +82,7 @@ export default function Dashboard({ userRole, llmProvider, setLlmProvider, llmMo
               </div>
               <div>
                 <p className="text-[10px] text-white/70 uppercase font-bold tracking-wider leading-none">System Status</p>
-                <p className="font-bold text-sm leading-none mt-1 capitalize">{apiStatus}</p>
+                <p className="font-bold text-sm leading-none mt-1 capitalize">{apiStatus === 'online' ? 'Working' : apiStatus}</p>
               </div>
             </div>
           </div>

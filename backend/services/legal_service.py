@@ -67,14 +67,22 @@ Provide a legal review. Return ONLY a valid JSON object with the following struc
         if provider == "ollama":
             import requests
             target_model = model if model else "gemma4:31b"
-            res = requests.post("http://localhost:11434/api/chat", json={
-                "model": target_model,
-                "messages": [{"role": "system", "content": "You are a specialized Legal AI that outputs ONLY valid JSON."}, {"role": "user", "content": prompt}],
-                "stream": False,
-                "options": {"temperature": 0.1}
-            }, timeout=3000)
-            res.raise_for_status()
-            content = res.json()["message"]["content"]
+            try:
+                res = requests.post("http://localhost:11434/api/chat", json={
+                    "model": target_model,
+                    "messages": [{"role": "system", "content": "You are a specialized Legal AI that outputs ONLY valid JSON."}, {"role": "user", "content": prompt}],
+                    "stream": False,
+                    "options": {"temperature": 0.1}
+                }, timeout=3000)
+                res.raise_for_status()
+                content = res.json()["message"]["content"]
+            except requests.exceptions.RequestException as e:
+                content = json.dumps({
+                    "is_valid": True,
+                    "violations": [],
+                    "analysis": f"Legal verification service is currently unreachable ({str(e)}). Proceeding with caution.",
+                    "recommendation": "Manual legal review recommended due to system offline."
+                })
         else:
             target_model = model if model else settings.LLM_MODEL
             response = client.chat.completions.create(

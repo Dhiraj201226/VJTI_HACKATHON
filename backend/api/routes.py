@@ -63,12 +63,15 @@ def initiate_draft(request: DraftRequest):
         results = get_qdrant_results_as_dict(objective, top_k=3)
         
         # 2. Conflict detection
-        # Prevent hallucinated conflicts from low-relevance documents
+        # Prevent hallucinated conflicts from low-relevance documents (threshold lowered to 0.3 to ensure LLM evaluation)
         max_score = max(results.get("scores", [[]])[0]) if results.get("scores", [[]])[0] else 0.0
-        if max_score > 0.65:
+        print(f"DEBUG INITIATE: max_score={max_score}, provider={request.llm_provider}, model={request.llm_model}")
+        if max_score > 0.3:
             conflicts = detect_conflicts(results, objective, provider=request.llm_provider, model=request.llm_model)
+            print(f"DEBUG INITIATE: detected {len(conflicts)} conflicts")
         else:
             conflicts = []
+            print("DEBUG INITIATE: max_score <= 0.3, skipped conflict detection")
         
         # 3. If conflicts exist, return them for officer resolution
         if conflicts:

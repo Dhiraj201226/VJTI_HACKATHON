@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const apiClient = axios.create({
-    baseURL: `http://${window.location.hostname}:8080/api`,
+    baseURL: '/api',
     headers: {
         'Content-Type': 'application/json'
     }
@@ -9,7 +9,7 @@ const apiClient = axios.create({
 
 export const getSystemStatus = async () => {
     try {
-        const response = await axios.get(`http://${window.location.hostname}:8080/qdrant-status`);
+        const response = await axios.get('/qdrant-status');
         return response.data;
     } catch (e) {
         console.error("Failed to fetch Qdrant status", e);
@@ -23,8 +23,8 @@ export const getAvailableModels = async (provider) => {
 };
 
 export const initiateDraft = async (params) => {
-    const provider = localStorage.getItem('llmProvider') || 'groq';
-    const model = localStorage.getItem('llmModel') || '';
+    const provider = localStorage.getItem('llmProvider') || 'ollama';
+    const model = localStorage.getItem('llmModel') || 'gemma4:31b';
     const globalLanguage = localStorage.getItem('globalLanguage') || 'English';
     const data = typeof params === 'string' 
         ? { objective: params, language: globalLanguage, llm_provider: provider, llm_model: model } 
@@ -34,8 +34,8 @@ export const initiateDraft = async (params) => {
 };
 
 export const generateDraft = async (objective, officerDecisions, language = null) => {
-    const provider = localStorage.getItem('llmProvider') || 'groq';
-    const model = localStorage.getItem('llmModel') || '';
+    const provider = localStorage.getItem('llmProvider') || 'ollama';
+    const model = localStorage.getItem('llmModel') || 'gemma4:31b';
     const globalLanguage = localStorage.getItem('globalLanguage') || 'English';
     const response = await apiClient.post('/draft/generate', {
         objective,
@@ -48,8 +48,8 @@ export const generateDraft = async (objective, officerDecisions, language = null
 };
 
 export const checkLegalCompliance = async (grJson) => {
-    const provider = localStorage.getItem('llmProvider') || 'groq';
-    const model = localStorage.getItem('llmModel') || '';
+    const provider = localStorage.getItem('llmProvider') || 'ollama';
+    const model = localStorage.getItem('llmModel') || 'gemma4:31b';
     const response = await apiClient.post('/draft/legal_review', {
         gr_json: grJson,
         llm_provider: provider,
@@ -62,14 +62,14 @@ export const translateDraft = async (text, targetLanguage) => {
   const response = await apiClient.post('/draft/translate', {
     text: text,
     target_language: targetLanguage,
-    llm_provider: 'groq'
+    llm_provider: 'ollama'
   });
   return response.data;
 };
 
 export const askFAQ = async (question) => {
-    const provider = localStorage.getItem('llmProvider') || 'groq';
-    const model = localStorage.getItem('llmModel') || '';
+    const provider = localStorage.getItem('llmProvider') || 'ollama';
+    const model = localStorage.getItem('llmModel') || 'gemma4:31b';
     const response = await apiClient.post('/faq/ask', { question, llm_provider: provider, llm_model: model });
     return response.data;
 };
@@ -96,9 +96,9 @@ export const getDraftHistory = async () => {
 };
 
 export const executeJarvisCommand = async (prompt, context = null, history = []) => {
-    // Forced to local model as requested
+    // Match other functions' defaults
     const provider = localStorage.getItem('llmProvider') || 'ollama';
-    const model = localStorage.getItem('llmModel') || 'llama3:8b';
+    const model = localStorage.getItem('llmModel') || 'gemma4:31b';
     const language = localStorage.getItem('globalLanguage') || 'English';
     const response = await apiClient.post('/jarvis/execute', {
         prompt: prompt,

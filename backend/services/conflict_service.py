@@ -25,10 +25,9 @@ def detect_conflicts(retrieved_chunks: Dict[str, Any], objective: str, provider:
     
     CRITICAL INSTRUCTION:
     1. DO NOT perform any legal or constitutional checks. Focus EXCLUSIVELY on administrative policy conflicts or financial overlaps.
-    2. STRICT ENTITY AND TOPIC MATCHING (CRITICAL): If the Proposed New Draft Objective is about a completely different institution, project, or topic than the Retrieved Existing Policies, there is NO CONFLICT. For example, converting 'SPIT' or 'COEP' to a university has NOTHING to do with 'VIT' purchasing organic waste convertors, or Electoral Literacy Boards under SVEEP. In such cases, you MUST return an empty list `[]`.
-    3. Do NOT hallucinate conflicts between unrelated topics just because they were retrieved.
-    4. IF YOU ARE UNSURE, OR IF THE TOPICS ARE ONLY LOOSELY RELATED, ASSUME NO CONFLICT AND RETURN AN EMPTY LIST `[]`.
-    5. A CONFLICT ONLY EXISTS IF BOTH THE PROPOSED OBJECTIVE AND THE EXISTING POLICY REFER TO THE EXACT SAME SUBJECT OR INSTITUTION, AND THEIR DIRECTIONS EXPLICITLY CONTRADICT.
+    2. ENTITY AND TOPIC MATCHING: Check if the Proposed New Draft Objective is about a similar institution, project, or topic as the Retrieved Existing Policies.
+    3. Be vigilant for financial overlaps. If a fund was already sanctioned for a similar purpose in the retrieved policies, flag it as a conflict so the officer is aware.
+    4. If the topics are completely unrelated, return an empty list `[]`.
     
     Proposed New Draft Objective:
     {objective}
@@ -36,8 +35,8 @@ def detect_conflicts(retrieved_chunks: Dict[str, Any], objective: str, provider:
     Retrieved Existing Policies (Context):
     {context_str}
     
-    If the proposed objective administratively contradicts or overrides the existing policies, return a JSON list of them.
-    If no administrative policy conflicts, return an empty conflicts list.
+    If the proposed objective administratively contradicts, overrides, or OVERLAPS (e.g., funding the same project again, or modifying a previously sanctioned amount) the existing policies, YOU MUST return a JSON list of them.
+    If there are absolutely no administrative policy conflicts or overlaps, return an empty conflicts list.
     
     Output exactly in this JSON format:
     {{
@@ -129,8 +128,8 @@ def detect_conflicts(retrieved_chunks: Dict[str, Any], objective: str, provider:
                 for c in conflicts_obj:
                     c.similarity_score = fallback_score
                     
-            # Filter out low-similarity conflicts (Threshold: 50%)
-            filtered_conflicts = [c for c in conflicts_obj if c.similarity_score >= 50]
+            # Trust the LLM's judgement if it found a conflict. (Threshold: 0)
+            filtered_conflicts = [c for c in conflicts_obj if c.similarity_score >= 0]
             
             return filtered_conflicts
         except Exception as e:
